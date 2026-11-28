@@ -1,55 +1,8 @@
 (in-package #:sql-protocol)
 
-;;; Soft cl-dbi calls — dbi is provided by backends (dbd-*), not a hard dep of
-;;; sql-protocol itself.
-
-(defun %dbi-package ()
-  (or (find-package :dbi)
-      (error 'sql-programming-error
-             :message "cl-dbi is not loaded — load sql-backend-sqlite3 or sql-backend-postgres")))
-
-(defun %dbi-symbol (name)
-  (or (find-symbol (string name) (%dbi-package))
-      (error 'sql-programming-error
-             :message (format nil "dbi symbol ~a not found" name))))
-
-(defun %dbi-call (name &rest args)
-  (apply (%dbi-symbol name) args))
-
-(defun %dbi-type-p (object type-name)
-  (let* ((pkg (or (find-package :dbi.error) (find-package :dbi)))
-         (sym (and pkg (find-symbol (string type-name) pkg)))
-         (class (and sym (find-class sym nil))))
-    (and class (typep object class))))
-
-(defun %condition-message (c)
-  (or (ignore-errors
-        (let ((reader (find-symbol "DATABASE-ERROR-MESSAGE" :dbi.error)))
-          (when (and reader (fboundp reader))
-            (funcall reader c))))
-      (princ-to-string c)))
-
-(defun %signal-mapped-dbi-error (c)
-  (let ((msg (%condition-message c)))
-    (cond
-      ((%dbi-type-p c "DBI-INTEGRITY-ERROR")
-       (error 'sql-integrity-error :message msg))
-      ((%dbi-type-p c "DBI-PROGRAMMING-ERROR")
-       (error 'sql-programming-error :message msg))
-      ((%dbi-type-p c "DBI-OPERATIONAL-ERROR")
-       (error 'sql-operational-error :message msg))
-      ((%dbi-type-p c "DBI-DATABASE-ERROR")
-       (error 'sql-operational-error :message msg))
-      ((%dbi-type-p c "DBI-ERROR")
-       (error 'sql-error :message msg))
-      (t (error c)))))
-
-(defmacro with-sql-errors (&body body)
-  `(handler-bind ((error
-                   (lambda (c)
-                     (when (%dbi-type-p c "DBI-ERROR")
-                       (%signal-mapped-dbi-error c)))))
-     ,@body))
+;;; Driver-neutral protocol. No cl-dbi here: cl-dbi glue is the
+;;; sql-backend-dbi system (sqlite3 / postgres build on it); native backends
+;;; (duckdb, …) specialize these generics directly.
 
 ;;; ---------------------------------------------------------------------------
 ;;; Classes / specials
@@ -59,14 +12,16 @@
   (:documentation "Base class for sql-protocol driver backends."))
 
 (defclass sql-connection ()
-  ((raw :initarg :raw :reader raw-connection
-        :documentation "Underlying cl-dbi connection object."))
-  (:documentation "Stack SQL connection wrapping a cl-dbi connection."))
+  ((raw :initarg :raw :initform nil :reader raw-connection
+        :documentation "Underlying driver handle (cl-dbi connection, foreign pointer, …).")
+   (driver :initarg :driver :initform nil :reader %connection-driver
+           :documentation "Driver keyword this connection was opened with."))
+  (:documentation "Stack SQL connection. Backends subclass it."))
 
 (defclass sql-result ()
-  ((raw-query :initarg :raw-query :reader raw-query
-              :documentation "Underlying cl-dbi query / execute result."))
-  (:documentation "Result cursor wrapping a cl-dbi query."))
+  ((raw-query :initarg :raw-query :initform nil :reader raw-query
+              :documentation "Underlying driver result / cursor."))
+  (:documentation "Result cursor. Backends subclass it."))
 
 (defvar *sql-backend* nil
   "Default sql-backend instance (set by backends via use-*-backend).")
@@ -97,6 +52,10 @@
 (defgeneric ping (connection)
   (:documentation "Return true when CONNECTION is alive."))
 
+(defgeneric connection-driver (connection)
+  (:documentation "Driver keyword of CONNECTION (:sqlite3, :postgres, :duckdb, …) or NIL.
+   Dialect selection (sql-query) dispatches on it."))
+
 (defgeneric execute (connection sql &optional params)
   (:documentation "Execute SQL string with optional PARAMS list. Returns sql-result.
    Query AST objects belong to sql-query, not this layer."))
@@ -107,72 +66,51 @@
 (defgeneric fetch-all (result &key)
   (:documentation "Fetch remaining rows as a list of plists."))
 
+(defgeneric close-result (result)
+  (:documentation "Release RESULT's driver resources. Idempotent. Backends holding
+   native memory free it here (and on exhaustion)."))
+
+(defgeneric begin-transaction (connection)
+  (:documentation "Start a transaction on CONNECTION."))
+
+(defgeneric commit-transaction (connection)
+  (:documentation "Commit the transaction open on CONNECTION."))
+
+(defgeneric rollback-transaction (connection)
+  (:documentation "Roll back the transaction open on CONNECTION."))
+
 ;;; ---------------------------------------------------------------------------
-;;; Default methods (cl-dbi)
+;;; Portable default methods (in terms of EXECUTE / FETCH)
 ;;; ---------------------------------------------------------------------------
 
-(defmethod disconnect ((connection sql-connection))
-  (let ((raw (raw-connection connection)))
-    (when raw
-      (with-sql-errors
-        (%dbi-call "DISCONNECT" raw))))
-  (values))
-
-(defun %ping-select-1 (connection)
-  (let ((result (execute connection "SELECT 1")))
-    (and (fetch result) t)))
+(defmethod connection-driver ((connection sql-connection))
+  (%connection-driver connection))
 
 (defmethod ping ((connection sql-connection))
-  (let ((raw (raw-connection connection)))
-    (unless raw
-      (return-from ping nil))
-    (with-sql-errors
-      (handler-case
-          (let ((ping-fn (ignore-errors (%dbi-symbol "PING"))))
-            (if ping-fn
-                (handler-case (funcall ping-fn raw)
-                  ;; Some drivers signal notsupported — fall through to SELECT 1.
-                  (error () (%ping-select-1 connection)))
-                (%ping-select-1 connection)))
-        (sql-error () nil)
-        (error () nil)))))
+  (handler-case (and (fetch (execute connection "SELECT 1")) t)
+    (sql-error () nil)))
 
-(defmethod execute ((connection sql-connection) sql &optional params)
-  (check-type sql string)
-  (with-sql-errors
-    (let* ((raw (or (raw-connection connection)
-                    (error 'sql-connection-error :message "connection has no raw dbi handle")))
-           (query (%dbi-call "PREPARE" raw sql))
-           (executed (%dbi-call "EXECUTE" query (or params nil))))
-      (make-instance 'sql-result :raw-query executed))))
+(defmethod close-result ((result sql-result))
+  (values))
 
-(defun %normalize-row (row)
-  "Upcase plist keys so GETF with :id works (cl-dbi interns raw column names)."
-  (when row
-    (loop for (k v) on row by #'cddr
-          collect (intern (string-upcase (string k)) :keyword)
-          collect v)))
+(defmethod begin-transaction ((connection sql-connection))
+  (execute connection "BEGIN")
+  (values))
 
-(defmethod fetch ((result sql-result) &key (format :plist))
-  (with-sql-errors
-    (let ((row (%dbi-call "FETCH" (raw-query result) :format format)))
-      (if (eq format :plist)
-          (%normalize-row row)
-          row))))
+(defmethod commit-transaction ((connection sql-connection))
+  (execute connection "COMMIT")
+  (values))
 
-(defmethod fetch-all ((result sql-result) &key (format :plist))
-  (with-sql-errors
-    (let ((rows (%dbi-call "FETCH-ALL" (raw-query result) :format format)))
-      (if (eq format :plist)
-          (mapcar #'%normalize-row rows)
-          rows))))
+(defmethod rollback-transaction ((connection sql-connection))
+  (execute connection "ROLLBACK")
+  (values))
 
 ;;; ---------------------------------------------------------------------------
 ;;; DX: connect / with-connection / with-transaction
 ;;; ---------------------------------------------------------------------------
 
 (defun connect (&rest keys &key (driver :sqlite3) &allow-other-keys)
-  "Connect using DRIVER (:sqlite3 or :postgres) and backend kwargs.
+  "Connect using DRIVER (:sqlite3, :postgres, …) and backend kwargs.
    Requires the matching sql-backend-* system to be loaded (and registered)."
   (let* ((keys (copy-list keys))
          (backend (or (gethash driver *sql-driver-backends*)
@@ -198,23 +136,20 @@
          (ignore-errors (disconnect ,conn))))))
 
 (defun call-with-transaction (connection thunk)
-  "Run THUNK inside a DB transaction on CONNECTION.
-   Uses dbi:begin-transaction plus do-sql COMMIT/ROLLBACK so we do not depend
-   on dbi:with-transaction's dynamic state (dbi:commit :around is a no-op
-   outside that macro)."
-  (let ((raw (or (raw-connection connection)
-                 (error 'sql-connection-error :message "connection has no raw dbi handle")))
-        (ok nil))
-    (with-sql-errors
-      (%dbi-call "BEGIN-TRANSACTION" raw)
-      (unwind-protect
-           (multiple-value-prog1
-               (funcall thunk)
-             (setf ok t))
-        (if ok
-            (%dbi-call "DO-SQL" raw "COMMIT")
-            (ignore-errors (%dbi-call "DO-SQL" raw "ROLLBACK")))))))
+  "Run THUNK inside a transaction on CONNECTION: BEGIN-TRANSACTION, then
+   COMMIT-TRANSACTION on normal return or ROLLBACK-TRANSACTION on non-local exit.
+   A failing rollback (SQL-ERROR) does not replace the condition that unwound."
+  (let ((ok nil))
+    (begin-transaction connection)
+    (unwind-protect
+         (multiple-value-prog1
+             (funcall thunk)
+           (setf ok t))
+      (if ok
+          (commit-transaction connection)
+          (handler-case (rollback-transaction connection)
+            (sql-error () nil))))))
 
 (defmacro with-transaction ((connection) &body body)
-  "BEGIN/COMMIT via cl-dbi; ROLLBACK on non-local exit."
+  "BEGIN/COMMIT via the backend's transaction generics; ROLLBACK on non-local exit."
   `(call-with-transaction ,connection (lambda () ,@body)))

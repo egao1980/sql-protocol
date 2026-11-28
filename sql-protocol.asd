@@ -1,12 +1,12 @@
 (defsystem "sql-protocol"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "CLOS SQL connectivity protocol for cl-stack (Engine/Pool/DB-API; no query DSL)"
   :author "egao1980"
   :license "MIT"
   :depends-on ("uiop" "bordeaux-threads")
   :properties
   (:cl-repo
-   (:ci (:with ("sql-backend-sqlite3" "cl-postgres")
+   (:ci (:with ("sql-backend-dbi" "sql-backend-sqlite3" "cl-postgres")
          :load-before-test ("sql-backend-sqlite3"))))
   :serial t
   :pathname "src"
@@ -21,7 +21,8 @@
   :pathname "tests"
   :serial t
   :components ((:file "package")
-               (:file "sql-test"))
+               (:file "sql-test")
+               (:file "protocol-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

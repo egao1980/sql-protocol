@@ -6,7 +6,8 @@ Does **not** include SxQL or Mito (those are `sql-query` / `sql-orm`).
 
 | System | Role |
 |--------|------|
-| `sql-protocol` (`stack-sql`) | connect / execute / fetch / txn / pool |
+| `sql-protocol` (`stack-sql`) | connect / execute / fetch / txn / pool — driver-neutral, no cl-dbi |
+| `sql-backend-dbi` | cl-dbi glue (`dbi-backend`, `dbi-connect`, error mapping) |
 | `sql-backend-sqlite3` | default driver (auto `use-sqlite3-backend`) |
 | `sql-backend-postgres` | second driver (`use-postgres-backend`; not auto-default) |
 
@@ -29,6 +30,10 @@ Does **not** include SxQL or Mito (those are `sql-query` / `sql-orm`).
   (stack-sql:with-pool-connection (c pool)
     (stack-sql:ping c)))
 ```
+
+## Writing a backend
+
+Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-connect`, `disconnect`, `execute`, `fetch`, `fetch-all`. Portable defaults (in terms of `execute`) cover `ping`, `begin-transaction` / `commit-transaction` / `rollback-transaction`, `close-result` (no-op) and `connection-driver` (the `:driver` initarg). Native backends override `close-result` to free foreign memory. cl-dbi drivers subclass `sql-backend-dbi:dbi-backend` and open with `dbi-connect`.
 
 Postgres (optional):
 

@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [sql-protocol, sql-backend-sqlite3, sql-backend-postgres]
+        system: [sql-protocol, sql-backend-dbi, sql-backend-sqlite3, sql-backend-postgres]
     uses: egao1980/cl-repository/.github/workflows/publish-source.yml@main
     with:
       system: ${{ matrix.system }}
