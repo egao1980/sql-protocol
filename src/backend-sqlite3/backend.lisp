@@ -1,6 +1,6 @@
 (in-package #:sql-backend-sqlite3)
 
-(defclass sqlite3-backend (sql-backend) ()
+(defclass sqlite3-backend (dbi-backend) ()
   (:documentation "SQLite3 backend via cl-dbi dbd-sqlite3."))
 
 (defun make-sqlite3-backend ()
@@ -16,15 +16,7 @@
                             &key database-name host port username password options
                             &allow-other-keys)
   (declare (ignore host port username password options))
-  (let ((name (%database-name database-name)))
-    (handler-case
-        (make-instance 'sql-connection
-                       :raw (dbi:connect :sqlite3 :database-name name))
-      (error (e)
-        (if (sql-protocol::%dbi-type-p e "DBI-ERROR")
-            (sql-protocol::%signal-mapped-dbi-error e)
-            (error 'sql-connection-error
-                   :message (format nil "sqlite3 connect failed: ~a" e)))))))
+  (dbi-connect :sqlite3 :database-name (%database-name database-name)))
 
 (defun use-sqlite3-backend ()
   "Bind *SQL-BACKEND* to a SQLite3 backend and register :sqlite3. Returns the backend."

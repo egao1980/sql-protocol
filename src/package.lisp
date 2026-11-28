@@ -26,6 +26,13 @@
            #:execute
            #:fetch
            #:fetch-all
+           #:close-result
+           #:connection-driver
+
+           #:begin-transaction
+           #:commit-transaction
+           #:rollback-transaction
+           #:call-with-transaction
 
            #:make-pool
            #:pool-connect
