@@ -15,7 +15,10 @@
   ((raw :initarg :raw :initform nil :reader raw-connection
         :documentation "Underlying driver handle (cl-dbi connection, foreign pointer, …).")
    (driver :initarg :driver :initform nil :reader %connection-driver
-           :documentation "Driver keyword this connection was opened with."))
+           :documentation "Driver keyword this connection was opened with.")
+   (unusable-p :initform nil :accessor connection-unusable-p
+               :documentation "True when the transaction state could not be cleared
+   (failed ROLLBACK). Pools disconnect such a connection on release."))
   (:documentation "Stack SQL connection. Backends subclass it."))
 
 (defclass sql-result ()
@@ -86,24 +89,29 @@
 (defmethod connection-driver ((connection sql-connection))
   (%connection-driver connection))
 
+(defun %execute-and-close (connection sql)
+  "Run SQL on CONNECTION and close its result."
+  (close-result (execute connection sql))
+  (values))
+
 (defmethod ping ((connection sql-connection))
-  (handler-case (and (fetch (execute connection "SELECT 1")) t)
+  (handler-case
+      (let ((result (execute connection "SELECT 1")))
+        (unwind-protect (and (fetch result) t)
+          (close-result result)))
     (sql-error () nil)))
 
 (defmethod close-result ((result sql-result))
   (values))
 
 (defmethod begin-transaction ((connection sql-connection))
-  (execute connection "BEGIN")
-  (values))
+  (%execute-and-close connection "BEGIN"))
 
 (defmethod commit-transaction ((connection sql-connection))
-  (execute connection "COMMIT")
-  (values))
+  (%execute-and-close connection "COMMIT"))
 
 (defmethod rollback-transaction ((connection sql-connection))
-  (execute connection "ROLLBACK")
-  (values))
+  (%execute-and-close connection "ROLLBACK"))
 
 ;;; ---------------------------------------------------------------------------
 ;;; DX: connect / with-connection / with-transaction
@@ -135,10 +143,20 @@
             (progn ,@body)
          (ignore-errors (disconnect ,conn))))))
 
+(defun %rollback-or-mark-unusable (connection)
+  "Roll back CONNECTION. A failing rollback is swallowed (the condition that
+   unwound wins) and marks CONNECTION unusable."
+  (handler-case (rollback-transaction connection)
+    (error ()
+      (setf (connection-unusable-p connection) t)))
+  (values))
+
 (defun call-with-transaction (connection thunk)
   "Run THUNK inside a transaction on CONNECTION: BEGIN-TRANSACTION, then
    COMMIT-TRANSACTION on normal return or ROLLBACK-TRANSACTION on non-local exit.
-   A failing rollback (SQL-ERROR) does not replace the condition that unwound."
+   A failing commit is followed by a rollback attempt and its condition
+   propagates. A failing rollback does not replace the condition that unwound;
+   it sets CONNECTION-UNUSABLE-P so a pool drops the connection."
   (let ((ok nil))
     (begin-transaction connection)
     (unwind-protect
@@ -146,9 +164,13 @@
              (funcall thunk)
            (setf ok t))
       (if ok
-          (commit-transaction connection)
-          (handler-case (rollback-transaction connection)
-            (sql-error () nil))))))
+          (let ((committed nil))
+            (unwind-protect
+                 (progn (commit-transaction connection)
+                        (setf committed t))
+              (unless committed
+                (%rollback-or-mark-unusable connection))))
+          (%rollback-or-mark-unusable connection)))))
 
 (defmacro with-transaction ((connection) &body body)
   "BEGIN/COMMIT via the backend's transaction generics; ROLLBACK on non-local exit."

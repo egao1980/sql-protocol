@@ -33,7 +33,18 @@ Does **not** include SxQL or Mito (those are `sql-query` / `sql-orm`).
 
 ## Writing a backend
 
-Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-connect`, `disconnect`, `execute`, `fetch`, `fetch-all`. Portable defaults (in terms of `execute`) cover `ping`, `begin-transaction` / `commit-transaction` / `rollback-transaction`, `close-result` (no-op) and `connection-driver` (the `:driver` initarg). Native backends override `close-result` to free foreign memory. cl-dbi drivers subclass `sql-backend-dbi:dbi-backend` and open with `dbi-connect`.
+Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-connect`, `disconnect`, `execute`, `fetch`, `fetch-all`. Portable defaults (in terms of `execute`) cover `ping`, `begin-transaction` / `commit-transaction` / `rollback-transaction`, `close-result` (no-op) and `connection-driver` (the `:driver` initarg). Native backends override `close-result` to free foreign memory. cl-dbi drivers subclass `sql-backend-dbi:dbi-backend` and open with `dbi-connect`. The portable `ping` / transaction defaults close every result they create.
+
+## Transactions and pools
+
+- `with-transaction`: a failed `COMMIT` is followed by a `ROLLBACK` attempt; the commit condition still reaches the caller.
+- A failed `ROLLBACK` sets `connection-unusable-p`. `pool-release` then disconnects the connection instead of handing it to the next borrower.
+- `make-pool :min n` closes the connections it already opened when a later one fails.
+- A failed connect inside `pool-connect` frees its slot and wakes a waiting checkout. `shutdown-pool` wakes all waiters.
+
+## Changes
+
+- 0.3.0 — `connection-unusable-p`; failed commit rollback; pool warm-up cleanup; waiter wake-up on failed connect; portable defaults close results (#19–#22).
 
 Postgres (optional):
 

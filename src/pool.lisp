@@ -21,7 +21,8 @@
   (:documentation "Checkout a sql-connection from POOL."))
 
 (defgeneric pool-release (pool connection)
-  (:documentation "Return CONNECTION to POOL (or disconnect if shut down)."))
+  (:documentation "Return CONNECTION to POOL. Disconnect it instead when POOL is
+   shut down or CONNECTION-UNUSABLE-P."))
 
 (defmethod make-pool ((backend sql-backend) &rest connect-args
                       &key (min 0) (max 4) (timeout 5.0)
@@ -36,11 +37,20 @@
                                :max max
                                :timeout timeout
                                :connect-args args)))
-      (bt2:with-lock-held ((pool-lock pool))
-        (dotimes (i (pool-min pool))
-          (push (apply #'backend-connect (pool-backend pool) (pool-connect-args pool))
-                (pool-free pool))
-          (incf (pool-size pool))))
+      ;; Warm up; on any non-local exit close what was opened (the caller
+      ;; gets no pool to shut down). The original condition propagates.
+      (let ((ok nil))
+        (unwind-protect
+             (progn
+               (dotimes (i (pool-min pool))
+                 (push (%pool-create-connection pool) (pool-free pool))
+                 (incf (pool-size pool)))
+               (setf ok t))
+          (unless ok
+            (dolist (c (pool-free pool))
+              (ignore-errors (disconnect c)))
+            (setf (pool-free pool) nil
+                  (pool-size pool) 0))))
       pool)))
 
 (defun %pool-create-connection (pool)
@@ -76,12 +86,16 @@
         (when checkout
           (return-from pool-connect checkout))
         (when create-p
-          (return-from pool-connect
-            (handler-case (%pool-create-connection pool)
-              (error (e)
+          ;; Return the reservation on any non-local exit and wake a waiter:
+          ;; the slot is free again.
+          (let ((connection nil))
+            (unwind-protect
+                 (setf connection (%pool-create-connection pool))
+              (unless connection
                 (bt2:with-lock-held ((pool-lock pool))
-                  (decf (pool-size pool)))
-                (error e)))))))))
+                  (decf (pool-size pool))
+                  (bt2:condition-notify (pool-cv pool)))))
+            (return-from pool-connect connection)))))))
 
 (defmethod pool-release ((pool sql-pool) (connection sql-connection))
   (bt2:with-lock-held ((pool-lock pool))
@@ -90,6 +104,12 @@
        (ignore-errors (disconnect connection))
        (when (plusp (pool-size pool))
          (decf (pool-size pool))))
+      ((connection-unusable-p connection)
+       ;; Transaction state unknown: never hand it to another borrower.
+       (ignore-errors (disconnect connection))
+       (when (plusp (pool-size pool))
+         (decf (pool-size pool)))
+       (bt2:condition-notify (pool-cv pool)))
       (t
        (push connection (pool-free pool))
        (bt2:condition-notify (pool-cv pool)))))
@@ -105,7 +125,8 @@
       (when (plusp (pool-size pool))
         (decf (pool-size pool))))
     (setf (pool-free pool) nil)
-    (bt2:condition-notify (pool-cv pool)))
+    ;; Every waiter must see the shutdown, not just one.
+    (bt2:condition-broadcast (pool-cv pool)))
   (values))
 
 (defmacro with-pool-connection ((var pool) &body body)
