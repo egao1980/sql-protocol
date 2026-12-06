@@ -12,6 +12,7 @@
            #:sql-backend
            #:sql-connection
            #:raw-connection
+           #:connection-unusable-p
            #:sql-pool
            #:sql-result
            #:raw-query
