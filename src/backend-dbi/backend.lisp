@@ -25,7 +25,12 @@
 
 (defun signal-mapped-dbi-error (c)
   "Signal the sql-protocol condition matching dbi condition C."
-  (let ((msg (%dbi-message c)))
+  (let ((msg (%dbi-message c))
+        (code (and (typep c 'dbi:dbi-database-error)
+                   (ignore-errors (dbi:database-error-code c)))))
+    (case code
+      ((:busy :locked) (error 'sql-busy-error :message msg))
+      (:constraint (error 'sql-integrity-error :message msg)))
     (typecase c
       (dbi:dbi-integrity-error (error 'sql-integrity-error :message msg))
       (dbi:dbi-programming-error (error 'sql-programming-error :message msg))
@@ -42,12 +47,16 @@
   (or (raw-connection connection)
       (error 'sql-connection-error :message "connection has no raw dbi handle")))
 
-(defun dbi-connect (driver &rest dbi-args)
+(defun dbi-connect (driver &rest dbi-args
+                    &key (connection-class 'dbi-sql-connection) &allow-other-keys)
   "Open a cl-dbi connection for DRIVER (:sqlite3, :postgres, …) with DBI-ARGS and
-   wrap it in a DBI-SQL-CONNECTION. Non-dbi failures become SQL-CONNECTION-ERROR."
+   wrap it in a CONNECTION-CLASS (a DBI-SQL-CONNECTION subclass). Non-dbi
+   failures become SQL-CONNECTION-ERROR."
+  (setf dbi-args (copy-list dbi-args))
+  (remf dbi-args :connection-class)
   (handler-case
       (with-dbi-errors
-        (make-instance 'dbi-sql-connection
+        (make-instance connection-class
                        :raw (apply #'dbi:connect driver dbi-args)
                        :driver driver))
     (sql-error (e) (error e))

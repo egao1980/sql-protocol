@@ -76,6 +76,11 @@
 (defgeneric begin-transaction (connection)
   (:documentation "Start a transaction on CONNECTION."))
 
+(defgeneric begin-transaction-in-mode (connection mode)
+  (:documentation "Start a transaction on CONNECTION in MODE: :DEFERRED (plain
+   BEGIN-TRANSACTION), :IMMEDIATE or :EXCLUSIVE (SQLite lock modes). A backend
+   without MODE signals SQL-TRANSACTION-MODE-UNSUPPORTED."))
+
 (defgeneric commit-transaction (connection)
   (:documentation "Commit the transaction open on CONNECTION."))
 
@@ -106,6 +111,19 @@
 
 (defmethod begin-transaction ((connection sql-connection))
   (%execute-and-close connection "BEGIN"))
+
+(defmethod begin-transaction-in-mode ((connection sql-connection) mode)
+  "Default: :DEFERRED is BEGIN-TRANSACTION; other modes signal
+   SQL-TRANSACTION-MODE-UNSUPPORTED (restart CONTINUE begins a deferred one)."
+  (if (eq mode :deferred)
+      (begin-transaction connection)
+      (restart-case (error 'sql-transaction-mode-unsupported
+                           :mode mode
+                           :message (format nil "transaction mode ~s" mode))
+        (continue ()
+          :report "Begin a deferred transaction instead."
+          (begin-transaction connection))))
+  (values))
 
 (defmethod commit-transaction ((connection sql-connection))
   (%execute-and-close connection "COMMIT"))
@@ -151,14 +169,14 @@
       (setf (connection-unusable-p connection) t)))
   (values))
 
-(defun call-with-transaction (connection thunk)
-  "Run THUNK inside a transaction on CONNECTION: BEGIN-TRANSACTION, then
+(defun call-with-transaction (connection thunk &key (mode :deferred))
+  "Run THUNK inside a transaction on CONNECTION: BEGIN-TRANSACTION-IN-MODE, then
    COMMIT-TRANSACTION on normal return or ROLLBACK-TRANSACTION on non-local exit.
    A failing commit is followed by a rollback attempt and its condition
    propagates. A failing rollback does not replace the condition that unwound;
    it sets CONNECTION-UNUSABLE-P so a pool drops the connection."
   (let ((ok nil))
-    (begin-transaction connection)
+    (begin-transaction-in-mode connection mode)
     (unwind-protect
          (multiple-value-prog1
              (funcall thunk)
@@ -172,6 +190,8 @@
                 (%rollback-or-mark-unusable connection))))
           (%rollback-or-mark-unusable connection)))))
 
-(defmacro with-transaction ((connection) &body body)
-  "BEGIN/COMMIT via the backend's transaction generics; ROLLBACK on non-local exit."
-  `(call-with-transaction ,connection (lambda () ,@body)))
+(defmacro with-transaction ((connection &key (mode :deferred)) &body body)
+  "BEGIN/COMMIT via the backend's transaction generics; ROLLBACK on non-local exit.
+   MODE is :DEFERRED (default), :IMMEDIATE or :EXCLUSIVE (SQLite takes the
+   write lock at BEGIN, so a read-then-write cannot lose it)."
+  `(call-with-transaction ,connection (lambda () ,@body) :mode ,mode))

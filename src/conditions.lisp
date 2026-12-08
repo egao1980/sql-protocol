@@ -10,3 +10,13 @@
 (define-condition sql-integrity-error (sql-error) ())
 (define-condition sql-operational-error (sql-error) ())
 (define-condition sql-pool-timeout (sql-error) ())
+
+(define-condition sql-busy-error (sql-operational-error) ()
+  (:documentation "The database is locked by another connection (SQLite BUSY /
+   LOCKED, after any busy timeout)."))
+
+(define-condition sql-transaction-mode-unsupported (sql-error)
+  ((mode :initarg :mode :reader sql-transaction-mode))
+  (:report (lambda (c s)
+             (format s "transaction mode ~s is not supported by this backend"
+                     (sql-transaction-mode c)))))
