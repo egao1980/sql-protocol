@@ -1,5 +1,5 @@
 (defsystem "sql-protocol"
-  :version "0.3.0"
+  :version "0.4.0"
   :description "CLOS SQL connectivity protocol for cl-stack (Engine/Pool/DB-API; no query DSL)"
   :author "egao1980"
   :license "MIT"
@@ -23,7 +23,8 @@
   :components ((:file "package")
                (:file "sql-test")
                (:file "protocol-test")
-               (:file "lifecycle-test"))
+               (:file "lifecycle-test")
+               (:file "sqlite-errors-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

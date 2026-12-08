@@ -37,6 +37,8 @@ Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-
 
 ## Transactions and pools
 
+- `(with-transaction (c :mode :immediate) …)`: `:deferred` (default), `:immediate`, `:exclusive`. SQLite takes the write lock at `BEGIN` for the last two. Backends specialize `begin-transaction-in-mode`; the default takes `:deferred` only and signals `sql-transaction-mode-unsupported` (restart `continue` = deferred).
+- SQLite errors while a statement runs (UNIQUE, `BUSY` / `LOCKED`, `COMMIT` with no transaction) signal `sql-integrity-error`, `sql-busy-error` or another `sql-error` from `execute` and the transaction generics.
 - `with-transaction`: a failed `COMMIT` is followed by a `ROLLBACK` attempt; the commit condition still reaches the caller.
 - A failed `ROLLBACK` sets `connection-unusable-p`. `pool-release` then disconnects the connection instead of handing it to the next borrower.
 - `make-pool :min n` closes the connections it already opened when a later one fails.
@@ -44,6 +46,7 @@ Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-
 
 ## Changes
 
+- 0.4.0 — `with-transaction :mode`, `begin-transaction-in-mode`, `sql-busy-error` (#12). sql-backend-sqlite3 0.2.1: SQLite step / BEGIN / COMMIT errors mapped to sql-protocol conditions (#13). sql-backend-dbi 0.1.1: `dbi-connect :connection-class`.
 - 0.3.0 — `connection-unusable-p`; failed commit rollback; pool warm-up cleanup; waiter wake-up on failed connect; portable defaults close results (#19–#22).
 
 Postgres (optional):

@@ -7,6 +7,9 @@
            #:sql-integrity-error
            #:sql-operational-error
            #:sql-pool-timeout
+           #:sql-busy-error
+           #:sql-transaction-mode-unsupported
+           #:sql-transaction-mode
            #:sql-error-message
 
            #:sql-backend
@@ -31,6 +34,7 @@
            #:connection-driver
 
            #:begin-transaction
+           #:begin-transaction-in-mode
            #:commit-transaction
            #:rollback-transaction
            #:call-with-transaction
