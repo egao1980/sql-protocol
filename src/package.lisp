@@ -11,6 +11,7 @@
            #:sql-transaction-mode-unsupported
            #:sql-transaction-mode
            #:sql-error-message
+           #:sql-error-cause
 
            #:sql-backend
            #:sql-connection

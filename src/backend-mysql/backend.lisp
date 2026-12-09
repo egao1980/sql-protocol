@@ -38,14 +38,14 @@ then lock-wait codes)."
 (defun %signal-mapped (connection e)
   (let ((msg (princ-to-string e)))
     (typecase e
-      (stack-mysql:mysql-server-error (error (%server-error-class e) :message msg))
+      (stack-mysql:mysql-server-error (error (%server-error-class e) :message msg :cause e))
       ((or stack-mysql:mysql-connection-error stack-mysql:mysql-auth-error)
        (when connection (setf (connection-unusable-p connection) t))
-       (error 'sql-connection-error :message msg))
+       (error 'sql-connection-error :message msg :cause e))
       (stack-mysql:mysql-protocol-error
        (when connection (setf (connection-unusable-p connection) t))
-       (error 'sql-operational-error :message msg))
-      (t (error 'sql-programming-error :message msg)))))
+       (error 'sql-operational-error :message msg :cause e))
+      (t (error 'sql-programming-error :message msg :cause e)))))
 
 (defmacro with-mysql-errors ((connection) &body body)
   "Run BODY; resignal mysql-protocol errors as sql-protocol conditions. A

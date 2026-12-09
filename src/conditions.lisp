@@ -1,7 +1,9 @@
 (in-package #:sql-protocol)
 
 (define-condition sql-error (error)
-  ((message :initarg :message :reader sql-error-message :initform nil))
+  ((message :initarg :message :reader sql-error-message :initform nil)
+   (cause :initarg :cause :reader sql-error-cause :initform nil
+          :documentation "The driver condition this error translates, or NIL."))
   (:report (lambda (c s)
              (format s "SQL error~@[: ~a~]" (sql-error-message c)))))
 
