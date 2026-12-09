@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         # inputs.systems (a JSON array) picks some; empty = all.
-        system: ${{ fromJSON(inputs.systems || '["sql-protocol","sql-backend-dbi","sql-backend-sqlite3","sql-backend-postgres"]') }}
+        system: ${{ fromJSON(inputs.systems || '["sql-protocol","sql-backend-dbi","sql-backend-sqlite3","sql-backend-postgres","sql-backend-mysql"]') }}
     uses: egao1980/cl-repository/.github/workflows/publish-source.yml@main
     with:
       system: ${{ matrix.system }}
