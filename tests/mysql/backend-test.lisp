@@ -81,3 +81,10 @@
                                             (getf (fetch (execute c "SELECT 1 AS one")) :one)))))))
                    (ok (equal '(1 1 1 1) (mapcar #'bt2:join-thread threads))))
               (shutdown-pool pool)))))))
+
+(deftest mapped-error-keeps-cause
+  (let* ((raw (make-condition 'stack-mysql:mysql-server-error :code 1062 :sqlstate "23000"
+                                                              :message "dup"))
+         (e (handler-case (sql-backend-mysql::%signal-mapped nil raw)
+              (sql-integrity-error (e) e))))
+    (ok (eq raw (sql-error-cause e)))))

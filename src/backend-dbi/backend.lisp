@@ -29,14 +29,14 @@
         (code (and (typep c 'dbi:dbi-database-error)
                    (ignore-errors (dbi:database-error-code c)))))
     (case code
-      ((:busy :locked) (error 'sql-busy-error :message msg))
-      (:constraint (error 'sql-integrity-error :message msg)))
+      ((:busy :locked) (error 'sql-busy-error :message msg :cause c))
+      (:constraint (error 'sql-integrity-error :message msg :cause c)))
     (typecase c
-      (dbi:dbi-integrity-error (error 'sql-integrity-error :message msg))
-      (dbi:dbi-programming-error (error 'sql-programming-error :message msg))
-      (dbi:dbi-operational-error (error 'sql-operational-error :message msg))
-      (dbi:dbi-database-error (error 'sql-operational-error :message msg))
-      (t (error 'sql-error :message msg)))))
+      (dbi:dbi-integrity-error (error 'sql-integrity-error :message msg :cause c))
+      (dbi:dbi-programming-error (error 'sql-programming-error :message msg :cause c))
+      (dbi:dbi-operational-error (error 'sql-operational-error :message msg :cause c))
+      (dbi:dbi-database-error (error 'sql-operational-error :message msg :cause c))
+      (t (error 'sql-error :message msg :cause c)))))
 
 (defmacro with-dbi-errors (&body body)
   "Run BODY; resignal any cl-dbi error as its sql-protocol condition."

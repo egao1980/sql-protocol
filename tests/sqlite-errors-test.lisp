@@ -78,3 +78,15 @@
                      (lambda (e) (declare (ignore e)) (continue))))
       (sql-protocol:with-transaction (c :mode :immediate) nil))
     (ok (equal '("COMMIT" "BEGIN") (%log c)))))
+
+(deftest sqlite-error-keeps-driver-cause
+  "sql-protocol#27: the mapped error carries the driver condition."
+  (sql-protocol:with-connection (c :driver :sqlite3 :database-name ":memory:")
+    (sql-protocol:execute c "CREATE TABLE u (k TEXT UNIQUE)")
+    (sql-protocol:execute c "INSERT INTO u (k) VALUES ('a')")
+    (let ((e (handler-case (sql-protocol:execute c "INSERT INTO u (k) VALUES ('a')")
+               (sql-protocol:sql-integrity-error (e) e))))
+      (ok (typep (sql-protocol:sql-error-cause e) 'condition))
+      (ok (not (typep (sql-protocol:sql-error-cause e) 'sql-protocol:sql-error))))
+    (ok (null (sql-protocol:sql-error-cause
+               (make-condition 'sql-protocol:sql-error :message "x"))))))
