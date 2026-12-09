@@ -10,6 +10,7 @@ Does **not** include SxQL or Mito (those are `sql-query` / `sql-orm`).
 | `sql-backend-dbi` | cl-dbi glue (`dbi-backend`, `dbi-connect`, error mapping) |
 | `sql-backend-sqlite3` | default driver (auto `use-sqlite3-backend`) |
 | `sql-backend-postgres` | second driver (`use-postgres-backend`; not auto-default) |
+| `sql-backend-mysql` | MySQL / MariaDB over [mysql-protocol](https://github.com/egao1980/mysql-protocol) (pure Lisp; `:driver :mysql`) |
 
 ## Quick use
 
@@ -46,6 +47,8 @@ Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-
 
 ## Changes
 
+- sql-backend-mysql 0.1.0 — MySQL / MariaDB backend over mysql-protocol (cl-stack#284).
+
 - 0.4.0 — `with-transaction :mode`, `begin-transaction-in-mode`, `sql-busy-error` (#12). sql-backend-sqlite3 0.2.1: SQLite step / BEGIN / COMMIT errors mapped to sql-protocol conditions (#13). sql-backend-dbi 0.1.1: `dbi-connect :connection-class`.
 - 0.3.0 — `connection-unusable-p`; failed commit rollback; pool warm-up cleanup; waiter wake-up on failed connect; portable defaults close results (#19–#22).
 
@@ -59,6 +62,22 @@ Postgres (optional):
                    :password "secret")
 ```
 
+MySQL / MariaDB (optional; no native client library):
+
+```lisp
+(asdf:load-system "sql-backend-mysql")
+(stack-sql:with-connection (c :driver :mysql :host "127.0.0.1" :database-name "app"
+                              :username "app" :password "secret"
+                              :options '(:tls :preferred :time-zone "+00:00"))
+  (stack-sql:execute c "INSERT INTO t (name) VALUES (?)" '("ada"))
+  (sql-backend-mysql:last-insert-id c))
+```
+
+- Values: DECIMAL → rational, DATETIME → `stack-datetime` moment, TIMESTAMP → UTC zoned-moment, BLOB → octets, JSON → string, BIT / unsigned BIGINT → integer (table in the mysql-protocol README).
+- No `RETURNING` on MySQL: read `last-insert-id` or `result-last-insert-id` of the INSERT's result.
+- Errors: SQLSTATE 23 → `sql-integrity-error`, 42 → `sql-programming-error`, lock wait / deadlock → `sql-busy-error`. A dropped socket marks the connection unusable, so a pool discards it.
+- `with-transaction :mode` takes `:deferred` only.
+
 ## Tests
 
 ```bash
@@ -67,6 +86,9 @@ ros -e '(asdf:test-system "sql-protocol")' -q
 
 # optional live Postgres
 SQL_POSTGRES=1 ros -e '(asdf:test-system "sql-protocol")' -q
+
+# MySQL / MariaDB backend (live tests skip without a server)
+MYSQL_TEST_PORT=3306 MYSQL_TEST_PASSWORD=… cl-repo test sql-backend-mysql
 ```
 
 ## License
