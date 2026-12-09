@@ -1,5 +1,5 @@
 (defsystem "sql-backend-mysql"
-  :version "0.1.0"
+  :version "0.2.0"
   :description "sql-protocol backend — MySQL / MariaDB via mysql-protocol (pure Lisp, no libmysqlclient)"
   :author "egao1980"
   :license "MIT"
