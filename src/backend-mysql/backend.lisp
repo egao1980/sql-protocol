@@ -68,15 +68,17 @@ transport or protocol failure marks CONNECTION unusable (a pool drops it)."
   "OPTIONS is a plist for STACK-MYSQL:CONNECT: :tls (:preferred default, NIL, T),
 :tls-verify, :connect-timeout, :read-timeout, :time-zone (default \"+00:00\")."
   (with-mysql-errors (nil)
-    (make-instance 'mysql-sql-connection
-                   :driver :mysql
-                   :raw (apply #'stack-mysql:connect
-                               (append (when host (list :host host))
-                                       (when port (list :port port))
-                                       (when username (list :user username))
-                                       (when password (list :password password))
-                                       (when database-name (list :database database-name))
-                                       options)))))
+    (let ((raw (apply #'stack-mysql:connect
+                      (append (when host (list :host host))
+                              (when port (list :port port))
+                              (when username (list :user username))
+                              (when password (list :password password))
+                              (when database-name (list :database database-name))
+                              options))))
+      ;; :mariadb picks the MariaDB SQL dialect (no row alias, RETURNING).
+      (make-instance 'mysql-sql-connection
+                     :driver (if (stack-mysql:connection-mariadb-p raw) :mariadb :mysql)
+                     :raw raw))))
 
 (defmethod disconnect ((connection mysql-sql-connection))
   (let ((raw (raw-connection connection)))

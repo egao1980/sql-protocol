@@ -25,7 +25,9 @@
 
 (deftest live-roundtrip
   (with-live (c)
-    (ok (eq :mysql (connection-driver c)))
+    ;; driver follows the server, so the SQL dialect matches it
+    (ok (eq (if (stack-mysql:connection-mariadb-p (raw-connection c)) :mariadb :mysql)
+            (connection-driver c)))
     (ok (ping c))
     (execute c "DROP TABLE IF EXISTS sbm")
     (execute c "CREATE TABLE sbm (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20) UNIQUE,
