@@ -1,7 +1,7 @@
 (defsystem "sql-protocol"
   :version "0.5.0"
   :description "CLOS SQL connectivity protocol for cl-stack (Engine/Pool/DB-API; no query DSL)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("uiop" "bordeaux-threads")
   :properties
