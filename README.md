@@ -49,6 +49,8 @@ Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-
 
 ## Changes
 
+- sql-backend-sqlite3 0.2.4 — depends on `sqlite` 0.2.1.1 (egao1980/cl-sqlite fork): SQL with two statements no longer leaves a statement open, so `disconnect` succeeds after it (#34).
+
 - 0.6.0 — pool checks idle connections on checkout (`:validate-after`) and drops connections the driver reports gone; pool readers exported (#30). sql-backend-dbi 0.2.0: `dbi-connection-lost-p`, `with-connection-health`, `dbi-backend-open`; a failed execute frees its prepared query. sql-backend-postgres 0.3.0: `:use-ssl` and the other dbd-postgres options pass through, `:try` by default off this machine, unknown keywords signal; depends on cl-stack-ssl (#29). sql-backend-sqlite3 0.2.3: `disconnect` errors map to sql-protocol conditions.
 
 - sql-backend-mysql 0.1.0 — MySQL / MariaDB backend over mysql-protocol (cl-stack#284).

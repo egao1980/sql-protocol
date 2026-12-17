@@ -46,13 +46,13 @@
                  'sql-protocol:sql-error))
     (ok (null (sql-protocol:disconnect c)) "disconnect closes the handle")))
 
-(deftest sqlite-disconnect-error-is-mapped
-  ;; cl-sqlite leaks the statement of a string with two statements, so the
-  ;; handle cannot close: the error must still be a sql-protocol condition.
+(deftest sqlite-disconnect-after-multi-statement-error
+  ;; cl-sqlite 0.2.1.1 (egao1980 fork) finalizes the statement of a string
+  ;; with two statements, so the handle still closes (cl-stack-systems#154).
   (let ((c (sql-protocol:connect :driver :sqlite3 :database-name ":memory:")))
     (sql-protocol:execute c "CREATE TABLE t (id INTEGER)")
     (ok (signals (sql-protocol:execute c "SELECT 1; SELECT 2") 'sql-protocol:sql-error))
-    (ok (signals (sql-protocol:disconnect c) 'sql-protocol:sql-busy-error))))
+    (ok (null (sql-protocol:disconnect c)))))
 
 ;;; sql-protocol #29: postgres connect options reach dbd-postgres.
 
