@@ -52,6 +52,9 @@
 (defmethod rollback-transaction :around ((connection sqlite3-sql-connection))
   (with-sqlite-errors (call-next-method)))
 
+(defmethod disconnect :around ((connection sqlite3-sql-connection))
+  (with-sqlite-errors (call-next-method)))
+
 (defmethod begin-transaction-in-mode ((connection sqlite3-sql-connection) mode)
   (ecase mode
     (:deferred (begin-transaction connection))
