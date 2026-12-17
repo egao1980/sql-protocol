@@ -5,4 +5,7 @@
            #:dbi-sql-result
            #:dbi-connect
            #:with-dbi-errors
-           #:signal-mapped-dbi-error))
+           #:signal-mapped-dbi-error
+           #:dbi-connection-lost-p
+           #:dbi-backend-open
+           #:with-connection-health))

@@ -49,6 +49,12 @@
            #:connect
            #:with-connection
            #:with-transaction
-           #:with-pool-connection))
+           #:with-pool-connection
+           #:pool-backend
+           #:pool-min
+           #:pool-max
+           #:pool-timeout
+           #:pool-validate-after
+           #:pool-size))
 
 (in-package #:sql-protocol)

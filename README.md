@@ -44,8 +44,12 @@ Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-
 - A failed `ROLLBACK` sets `connection-unusable-p`. `pool-release` then disconnects the connection instead of handing it to the next borrower.
 - `make-pool :min n` closes the connections it already opened when a later one fails.
 - A failed connect inside `pool-connect` frees its slot and wakes a waiting checkout. `shutdown-pool` wakes all waiters.
+- `make-pool :validate-after s` (default 5): a free connection idle for `s` seconds or more is pinged on checkout and replaced when the ping fails (after a server restart, an idle timeout). `nil` never pings, `0` pings every checkout. Readers: `pool-min`, `pool-max`, `pool-timeout`, `pool-validate-after`, `pool-size`.
+- The dbi backends mark a connection unusable when the driver reports it gone (`stream-error`, SQLSTATE class 08, 57P01–57P03; for PostgreSQL also a socket error), so `pool-release` drops it. Drivers extend `sql-backend-dbi:dbi-connection-lost-p`.
 
 ## Changes
+
+- 0.6.0 — pool checks idle connections on checkout (`:validate-after`) and drops connections the driver reports gone; pool readers exported (#30). sql-backend-dbi 0.2.0: `dbi-connection-lost-p`, `with-connection-health`, `dbi-backend-open`; a failed execute frees its prepared query. sql-backend-postgres 0.3.0: `:use-ssl` and the other dbd-postgres options pass through, `:try` by default off this machine, unknown keywords signal; depends on cl-stack-ssl (#29). sql-backend-sqlite3 0.2.3: `disconnect` errors map to sql-protocol conditions.
 
 - sql-backend-mysql 0.1.0 — MySQL / MariaDB backend over mysql-protocol (cl-stack#284).
 
@@ -59,8 +63,13 @@ Postgres (optional):
 (stack-sql:connect :driver :postgres
                    :database-name "app"
                    :username "app"
-                   :password "secret")
+                   :password "secret"
+                   :host "db.example"
+                   :use-ssl :full)   ; or :options '(:use-ssl :full)
 ```
+
+- `:use-ssl` is `:no`, `:try`, `:require`, `:yes` or `:full` (cl-postgres). Default: `:try` (TLS when the server offers it, certificate not checked) for a remote host, `:no` for localhost, 127.x, `::1` or a socket directory. `:full` checks the certificate and the host name: use it for anything off the machine.
+- Other driver options, as keywords or in `:options`: `:application-name`, `:microsecond-precision`, `:service`, `:use-binary`. Any other keyword signals `sql-connection-error`.
 
 MySQL / MariaDB (optional; no native client library):
 
