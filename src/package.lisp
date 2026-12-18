@@ -20,6 +20,7 @@
            #:sql-pool
            #:sql-result
            #:raw-query
+           #:column-key
 
            #:*sql-backend*
            #:*sql-connection*

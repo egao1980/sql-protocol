@@ -11,7 +11,7 @@
 
 (defclass mysql-sql-result (sql-result)
   ((columns :initarg :columns :initform nil :reader result-columns
-            :documentation "Column keywords (upcased names, as the dbi backends).")
+            :documentation "Column keys in result order, as returned by COLUMN-KEY.")
    (rows :initarg :rows :initform nil :accessor %rows)
    (affected-rows :initarg :affected-rows :initform nil :reader result-affected-rows)
    (last-insert-id :initarg :last-insert-id :initform nil :reader result-last-insert-id))
@@ -92,16 +92,13 @@ transport or protocol failure marks CONNECTION unusable (a pool drops it)."
          (handler-case (stack-mysql:ping raw)
            (stack-mysql:mysql-error () nil)))))
 
-(defun %column-key (name)
-  (intern (string-upcase name) :keyword))
-
 (defmethod execute ((connection mysql-sql-connection) sql &optional params)
   (check-type sql string)
   (with-mysql-errors (connection)
     (let ((r (stack-mysql:execute (%raw connection) sql params)))
       (make-instance 'mysql-sql-result
                      :raw-query r
-                     :columns (mapcar #'%column-key (stack-mysql:result-column-names r))
+                     :columns (mapcar #'column-key (stack-mysql:result-column-names r))
                      :rows (stack-mysql:result-rows r)
                      :affected-rows (stack-mysql:result-affected-rows r)
                      :last-insert-id (stack-mysql:result-last-insert-id r)))))
