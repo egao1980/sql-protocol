@@ -63,8 +63,13 @@
   (:documentation "Execute SQL string with optional PARAMS list. Returns sql-result.
    Query AST objects belong to sql-query, not this layer."))
 
+(defun column-key (name)
+  "Return the existing keyword for NAME, looked up in uppercase.
+Otherwise keep the original string, including its case. Never intern a name."
+  (or (find-symbol (string-upcase name) :keyword) name))
+
 (defgeneric fetch (result &key)
-  (:documentation "Fetch next row as plist, or NIL when exhausted."))
+  (:documentation "Fetch the next row, or NIL when exhausted. Plist keys follow COLUMN-KEY."))
 
 (defgeneric fetch-all (result &key)
   (:documentation "Fetch remaining rows as a list of plists."))

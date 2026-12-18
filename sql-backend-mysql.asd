@@ -1,9 +1,9 @@
 (defsystem "sql-backend-mysql"
-  :version "0.2.1"
+  :version "0.3.0"
   :description "sql-protocol backend — MySQL / MariaDB via mysql-protocol (pure Lisp, no libmysqlclient)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "sql-protocol" "0.5.0") (:version "mysql-protocol" "0.1.0"))
+  :depends-on ((:version "sql-protocol" "0.7.0") (:version "mysql-protocol" "0.1.0"))
   :serial t
   :pathname "src/backend-mysql"
   :components ((:file "package")

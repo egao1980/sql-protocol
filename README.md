@@ -32,6 +32,12 @@ Does **not** include SxQL or Mito (those are `sql-query` / `sql-orm`).
     (stack-sql:ping c)))
 ```
 
+## Column keys
+
+DBI and MySQL plist rows reuse an existing keyword for the uppercase name. Otherwise the key is the original string. This keeps generated aliases out of the keyword package. MySQL also uses these keys in alists and `result-columns`.
+
+For example, `SELECT 7 AS id, 25 AS Qty_batch_42` can return `(:id 7 "Qty_batch_42" 25)`. Use `(getf row :id)` for known keywords. For a dynamic name, resolve it with `column-key` and compare with `equal`, since `getf` compares keys by identity.
+
 ## Writing a backend
 
 Subclass `sql-backend` / `sql-connection` / `sql-result` and implement `backend-connect`, `disconnect`, `execute`, `fetch`, `fetch-all`. Portable defaults (in terms of `execute`) cover `ping`, `begin-transaction` / `commit-transaction` / `rollback-transaction`, `close-result` (no-op) and `connection-driver` (the `:driver` initarg). Native backends override `close-result` to free foreign memory. cl-dbi drivers subclass `sql-backend-dbi:dbi-backend` and open with `dbi-connect`. The portable `ping` / transaction defaults close every result they create.

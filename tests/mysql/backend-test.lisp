@@ -29,6 +29,10 @@
     (ok (eq (if (stack-mysql:connection-mariadb-p (raw-connection c)) :mariadb :mysql)
             (connection-driver c)))
     (ok (ping c))
+    (let ((result (execute c "SELECT 42 AS Mixed_Case_SQL_32, 1 AS id")))
+      (ok (equal '("Mixed_Case_SQL_32" :id) (result-columns result)))
+      (ok (equal '("Mixed_Case_SQL_32" 42 :id 1) (fetch result)))
+      (ng (find-symbol "MIXED_CASE_SQL_32" :keyword)))
     (execute c "DROP TABLE IF EXISTS sbm")
     (execute c "CREATE TABLE sbm (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(20) UNIQUE,
                  amount DECIMAL(10,2), at DATETIME)")

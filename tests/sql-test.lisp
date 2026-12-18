@@ -15,6 +15,34 @@
         (ok (member :id first))
         (ok (member :name first))))))
 
+(deftest sqlite-column-keys
+  (sql-protocol:with-connection (conn :driver :sqlite3 :database-name ":memory:")
+    (let ((result (sql-protocol:execute conn "SELECT 1 AS id, NULL AS Mixed_SQL_32
+                                             UNION ALL SELECT 2, 'ok'")))
+      (ok (equal '(:id 1 "Mixed_SQL_32" nil) (sql-protocol:fetch result)))
+      (ok (equal '((:id 2 "Mixed_SQL_32" "ok")) (sql-protocol:fetch-all result)))
+      (ng (sql-protocol:fetch result)))
+    (ok (eq :id (sql-protocol:column-key "id")))
+    (ok (equal "Mixed_SQL_32" (sql-protocol:column-key "Mixed_SQL_32")))
+    (ng (find-symbol "Mixed_SQL_32" :keyword))
+    (ng (find-symbol "MIXED_SQL_32" :keyword))))
+
+(deftest sqlite-generated-aliases
+  (sql-protocol:with-connection (conn :driver :sqlite3 :database-name ":memory:")
+    ;; Keep each statement below SQLite's column limit.
+    (dotimes (batch 100)
+      (let* ((names (loop for i below 100 collect (format nil "alias_sql32_~D_~D" batch i)))
+             (sql (format nil "SELECT ~{1 AS ~A~^, ~}" names))
+             (result (sql-protocol:execute conn sql)))
+        (unwind-protect
+             (let ((row (sql-protocol:fetch result)))
+               (ok (equal names (loop for (key) on row by #'cddr collect key)))
+               (ok (every (lambda (name)
+                            (not (or (find-symbol name :keyword)
+                                     (find-symbol (string-upcase name) :keyword))))
+                          names)))
+          (sql-protocol:close-result result))))))
+
 (deftest with-transaction-rollback
   (sql-protocol:with-connection (conn :driver :sqlite3 :database-name ":memory:")
     (sql-protocol:execute conn

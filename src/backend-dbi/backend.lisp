@@ -11,7 +11,8 @@
   (:documentation "sql-connection whose RAW-CONNECTION is a cl-dbi connection."))
 
 (defclass dbi-sql-result (sql-result)
-  ((closed-p :initform nil :accessor %closed-p)
+  ((keys :initform nil :accessor %result-keys)
+   (closed-p :initform nil :accessor %closed-p)
    (connection :initarg :connection :initform nil :reader %result-connection))
   (:documentation "sql-result whose RAW-QUERY is an executed cl-dbi query."))
 
@@ -79,6 +80,12 @@
                                  (setf (connection-unusable-p ,c) t)))))
          ,@body))))
 
+(defmacro with-dbi-operation ((connection) &body body)
+  "Check the original driver condition for connection loss before mapping it."
+  `(with-dbi-errors
+     (with-connection-health (,connection)
+       ,@body)))
+
 (defun dbi-connect (driver &rest dbi-args
                     &key (connection-class 'dbi-sql-connection) &allow-other-keys)
   "Open a cl-dbi connection for DRIVER (:sqlite3, :postgres, …) with DBI-ARGS and
@@ -131,41 +138,40 @@
 
 (defmethod execute ((connection dbi-sql-connection) sql &optional params)
   (check-type sql string)
-  (with-dbi-errors
-    (with-connection-health (connection)
-      (let* ((query (dbi:prepare (%raw connection) sql))
-             (executed nil))
-        ;; A failed execute frees its prepared query (dbd-postgres keeps a
-        ;; named statement on the server until then).
-        (unwind-protect
-             (setf executed (dbi:execute query (or params nil)))
-          (unless executed
-            (ignore-errors (dbi:free-query-resources query))))
-        (make-instance 'dbi-sql-result :raw-query executed
-                                       :connection connection)))))
+  (with-dbi-operation (connection)
+    (let* ((query (dbi:prepare (%raw connection) sql))
+           (executed nil))
+      ;; A failed execute frees its prepared query (dbd-postgres keeps a
+      ;; named statement on the server until then).
+      (unwind-protect
+           (setf executed (dbi:execute query (or params nil)))
+        (unless executed
+          (ignore-errors (dbi:free-query-resources query))))
+      (make-instance 'dbi-sql-result :raw-query executed
+                                     :connection connection))))
 
-(defun %normalize-row (row)
-  "Upcase plist keys so GETF with :id works (cl-dbi interns raw column names)."
+(defun %row-plist (result row)
+  ;; Asking DBI for a plist would intern the raw names before we see them.
   (when row
-    (loop for (k v) on row by #'cddr
-          collect (intern (string-upcase (string k)) :keyword)
-          collect v)))
+    (let ((keys (or (%result-keys result)
+                    (setf (%result-keys result)
+                          (mapcar #'column-key (dbi:query-fields (raw-query result)))))))
+      (loop for key in keys for value in row collect key collect value))))
 
 (defmethod fetch ((result dbi-sql-result) &key (format :plist))
-  (with-dbi-errors
-    (with-connection-health ((%result-connection result))
-      (let ((row (dbi:fetch (raw-query result) :format format)))
-        (if (eq format :plist)
-            (%normalize-row row)
-            row)))))
+  (with-dbi-operation ((%result-connection result))
+    (let ((query (raw-query result)))
+      (if (eq format :plist)
+          (%row-plist result (dbi:fetch query :format :values))
+          (dbi:fetch query :format format)))))
 
 (defmethod fetch-all ((result dbi-sql-result) &key (format :plist))
-  (with-dbi-errors
-    (with-connection-health ((%result-connection result))
-      (let ((rows (dbi:fetch-all (raw-query result) :format format)))
-        (if (eq format :plist)
-            (mapcar #'%normalize-row rows)
-            rows)))))
+  (with-dbi-operation ((%result-connection result))
+    (let ((query (raw-query result)))
+      (if (eq format :plist)
+          (mapcar (lambda (row) (%row-plist result row))
+                  (dbi:fetch-all query :format :values))
+          (dbi:fetch-all query :format format)))))
 
 (defmethod close-result ((result dbi-sql-result))
   (let ((query (raw-query result)))
@@ -178,19 +184,16 @@
 ;;; dbi:commit's :around is a no-op outside that macro's dynamic state.
 
 (defmethod begin-transaction ((connection dbi-sql-connection))
-  (with-dbi-errors
-    (with-connection-health (connection)
-      (dbi:begin-transaction (%raw connection))))
+  (with-dbi-operation (connection)
+    (dbi:begin-transaction (%raw connection)))
   (values))
 
 (defmethod commit-transaction ((connection dbi-sql-connection))
-  (with-dbi-errors
-    (with-connection-health (connection)
-      (dbi:do-sql (%raw connection) "COMMIT")))
+  (with-dbi-operation (connection)
+    (dbi:do-sql (%raw connection) "COMMIT"))
   (values))
 
 (defmethod rollback-transaction ((connection dbi-sql-connection))
-  (with-dbi-errors
-    (with-connection-health (connection)
-      (dbi:do-sql (%raw connection) "ROLLBACK")))
+  (with-dbi-operation (connection)
+    (dbi:do-sql (%raw connection) "ROLLBACK"))
   (values))

@@ -1,5 +1,5 @@
 (defsystem "sql-protocol"
-  :version "0.6.0"
+  :version "0.7.0"
   :description "CLOS SQL connectivity protocol for cl-stack (Engine/Pool/DB-API; no query DSL)"
   :author "Nikolai Matiushev"
   :license "MIT"
