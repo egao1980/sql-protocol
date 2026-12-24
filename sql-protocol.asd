@@ -17,7 +17,8 @@
   :in-order-to ((test-op (test-op "sql-protocol/tests"))))
 
 (defsystem "sql-protocol/tests"
-  :depends-on ("sql-protocol" "sql-backend-sqlite3" "sql-backend-postgres" "rove")
+  :depends-on ("sql-protocol" "sql-backend-sqlite3" "sql-backend-postgres"
+               (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
   :serial t
   :components ((:file "package")
