@@ -11,7 +11,8 @@
   :in-order-to ((test-op (test-op "sql-backend-mysql/tests"))))
 
 (defsystem "sql-backend-mysql/tests"
-  :depends-on ("sql-backend-mysql" "rove")
+  :depends-on ("sql-backend-mysql" (:version "rove" "0.15.1")
+               (:version "rove-fixtures" "0.1.2"))
   :pathname "tests/mysql"
   :serial t
   :components ((:file "package")
