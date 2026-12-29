@@ -32,6 +32,45 @@
     (ok (signals (sql-protocol:execute c "COMMIT") 'sql-protocol:sql-error))
     (ok (signals (sql-protocol:commit-transaction c) 'sql-protocol:sql-error))))
 
+;;; #39. Capture the public FFI call's database argument without reaching
+;;; into cl-sqlite's private slots. Only SBCL supports this TRACE syntax.
+#+sbcl
+(defvar *sqlite-test-db* nil)
+
+#+sbcl
+(defun sqlite-statement-count (db)
+  (loop for stmt = (cffi:foreign-funcall "sqlite3_next_stmt"
+                                         :pointer db :pointer (cffi:null-pointer) :pointer)
+          then (cffi:foreign-funcall "sqlite3_next_stmt"
+                                     :pointer db :pointer stmt :pointer)
+        until (cffi:null-pointer-p stmt)
+        count t))
+
+#+sbcl
+(deftest sqlite-transaction-statement-lifetime
+  (sql-protocol:with-connection (c :driver :sqlite3 :database-name ":memory:")
+    (let ((*sqlite-test-db* nil))
+      (unwind-protect
+           (progn
+             (trace sqlite-ffi:sqlite3-prepare
+                    :condition (progn (setf *sqlite-test-db* (sb-debug:arg 0)) nil))
+             (sql-protocol:close-result
+              (sql-protocol:execute c "CREATE TABLE t (v INTEGER)")))
+        (untrace sqlite-ffi:sqlite3-prepare))
+      (assert *sqlite-test-db*)
+      (flet ((write-once (finish)
+               (sql-protocol:begin-transaction-in-mode c :immediate)
+               (sql-protocol:close-result
+                (sql-protocol:execute c "INSERT INTO t VALUES (1)"))
+               (funcall finish c)))
+        (dolist (finish (list #'sql-protocol:commit-transaction
+                              #'sql-protocol:rollback-transaction))
+          ;; Warm the statement cache before comparing native counts.
+          (write-once finish)
+          (let ((before (sqlite-statement-count *sqlite-test-db*)))
+            (dotimes (i 10) (write-once finish))
+            (ok (= before (sqlite-statement-count *sqlite-test-db*)))))))))
+
 (deftest sqlite-busy-signals
   (with-temp-db (path)
     (sql-protocol:with-connection (a :driver :sqlite3 :database-name path)
