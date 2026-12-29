@@ -1,5 +1,5 @@
 (defsystem "sql-backend-sqlite3"
-  :version "0.2.4"
+  :version "0.2.5"
   :description "sql-protocol backend — SQLite3 via cl-dbi (dbd-sqlite3); default driver"
   :author "Nikolai Matiushev"
   :license "MIT"
