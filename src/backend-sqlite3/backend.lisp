@@ -46,11 +46,14 @@
 (defmethod begin-transaction :around ((connection sqlite3-sql-connection))
   (with-sqlite-errors (call-next-method)))
 
-(defmethod commit-transaction :around ((connection sqlite3-sql-connection))
-  (with-sqlite-errors (call-next-method)))
+;;; dbd-sqlite3's DO-SQL calls ROW-COUNT, which prepares SELECT changes()
+;;; without freeing it. Finish transactions like BEGIN IMMEDIATE below.
 
-(defmethod rollback-transaction :around ((connection sqlite3-sql-connection))
-  (with-sqlite-errors (call-next-method)))
+(defmethod commit-transaction ((connection sqlite3-sql-connection))
+  (close-result (execute connection "COMMIT")))
+
+(defmethod rollback-transaction ((connection sqlite3-sql-connection))
+  (close-result (execute connection "ROLLBACK")))
 
 (defmethod disconnect :around ((connection sqlite3-sql-connection))
   (with-sqlite-errors (call-next-method)))
